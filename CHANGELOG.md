@@ -10,6 +10,17 @@ release.
 
 ## [Unreleased]
 
+### Planned
+
+- Version-to-version diff in edit history (single-version comparison shipped
+  in v0.1.2)
+- Touch targets in the toolbar (about 26px today, below the 44px guideline)
+- Sync has still only met a local test server; a real provider will find
+  things (TLS behind a corporate proxy, per-vendor PROPFIND quirks, paths with
+  unusual characters)
+
+## [0.2.6] - 2026-12-27
+
 ### Added
 
 - **A new `Untitled.md` tab opens with the app**: launching Aropyt now puts the
@@ -33,15 +44,6 @@ release.
   the draft key now consistently uses the untitled slot, so saving an untitled
   document clears its draft and crash recovery restores it into an untitled tab
   instead of trying to open `__untitled__` as a file.
-
-### Planned
-
-- Version-to-version diff in edit history (single-version comparison shipped
-  in v0.1.2)
-- Touch targets in the toolbar (about 26px today, below the 44px guideline)
-- Sync has still only met a local test server; a real provider will find
-  things (TLS behind a corporate proxy, per-vendor PROPFIND quirks, paths with
-  unusual characters)
 
 ## [0.2.5] - 2026-11-12
 
