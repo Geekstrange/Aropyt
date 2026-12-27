@@ -649,6 +649,19 @@ export function createRuntime(options: RuntimeOptions): AropytRuntime {
   }
 
   /**
+   * 草稿键：未命名文档一律落在 `DRAFT_KEY`，不跟工作区或标签序号走。
+   *
+   * `onDocChange` 曾经直接拿 `state.activePath` 当键 —— 未命名标签的 path
+   * 是 `__untitled__-1` 这种临时序号，而 `saveActiveFile` 清的是
+   * `DRAFT_KEY`，两边对不上：保存完旧草稿永远留在库里，重开还被当成
+   * "未保存修改"提示。未命名文档没有磁盘身份，草稿只留一份就够。
+   */
+  function draftStorageKey(workspaceId: string | null, path: string | null): string {
+    if (!path || path.startsWith('__untitled__')) return DRAFT_KEY;
+    return storageKey(workspaceId, path);
+  }
+
+  /**
    * 把"本次会话打开了哪些工作区"写进配置，供下次启动逐个恢复。
    *
    * 存 id 而不是 name：id 就是规范化后的根路径，恢复时直接交给
@@ -776,6 +789,13 @@ export function createRuntime(options: RuntimeOptions): AropytRuntime {
    * 装载不是编辑，这里把两者分开。
    */
   let loadingDocument = false;
+  /**
+   * 启动时自动建的那个空白 `Untitled.md` 标签的 path。
+   *
+   * 冷启动若带着文件关联参数 / Finder 双击打开真实文件，这个空白标签
+   * 不该留在标签栏里占位 —— 真实文件打开时把它收掉（仅当它还没被动过）。
+   */
+  let startupUntitledPath: string | null = null;
 
   /*
    * 这次会话开始时，把"上次是否正常退出"消费掉（读走即删）。
@@ -850,9 +870,32 @@ export function createRuntime(options: RuntimeOptions): AropytRuntime {
     onModeChange: () => notify(),
     onDocChange: (text) => {
       if (loadingDocument) return;
+      /*
+       * 没有标签时也允许直接输入（像 VSCode 的空编辑区）：第一次敲字
+       * 自动挂上一个 Untitled 标签承载内容。
+       *
+       * 不建标签的话，文本只存在于编辑器 DOM 里，没有 `activePath`、
+       * 保存/切标签/草稿都找不到归属 —— 用户看到的就是"没有标签时
+       * 根本没法输入"。
+       */
+      if (!state.tabs.some((tab) => isActiveTab(tab))) {
+        const path = nextUntitledPath();
+        const tab: EditorTab = {
+          workspaceId: null,
+          path,
+          language: 'markdown',
+          preview: false,
+          text,
+          dirty: true,
+        };
+        state.tabs = [...state.tabs, tab];
+        state.activePath = path;
+        editor.setActiveFile(path, 'markdown');
+        timeline('new-tab', 'auto');
+      }
       state.dirty = true;
       /*
-       * 这里**不要**动 `state.tabs`。
+       * 这里**不要**在每次输入时同步 `tab.dirty`。
        *
        * 在 `tabs.map` 里同步 `tab.dirty` 会打坏崩溃恢复链路（未保存的修改
        * 不再被恢复）。未保存确认走全局 `state.dirty` 兜底即可，不需要维护
@@ -873,7 +916,7 @@ export function createRuntime(options: RuntimeOptions): AropytRuntime {
        * 草稿键带工作区前缀：两个项目的 notes.md 是两份内容，
        * 用裸路径当键会让崩溃恢复把 A 的草稿塞进 B 的文件 —— 那是数据损坏。
        */
-      persistDraft(storageKey(state.activeWorkspaceId, state.activePath ?? DRAFT_KEY), text);
+      persistDraft(draftStorageKey(state.activeWorkspaceId, state.activePath), text);
       notify();
     },
     // 返回 Promise —— vim 的 :wq 要等保存落盘后再关闭
@@ -954,6 +997,8 @@ export function createRuntime(options: RuntimeOptions): AropytRuntime {
     languages,
     editor,
     getWorkspace: () => state.workspace,
+    renameWorkspaceFile: (workspace, path, newName) =>
+      renameWorkspaceEntry(workspace, path, newName),
     onDidChangeWorkspace: (listener) => {
       workspaceListeners.add(listener);
       return {
@@ -1311,46 +1356,76 @@ export function createRuntime(options: RuntimeOptions): AropytRuntime {
   }
 
   /**
-   * 重命名文件或目录。
+   * 改名落盘 + 同步宿主状态。
    *
-   * 走原生命令（`fs::rename`）而不是"读出来写回去"：后者会丢修改时间，
-   * 并且在两次操作之间失败时，文件处于两个名字都不完整的状态。
+   * 插件（文件树右键菜单）走 `context.workspace.rename`，运行时的
+   * `renameEntry` 也走这里 —— 两条入口必须落到同一个函数，否则一条
+   * 只改磁盘、另一条才同步标签，界面表现取决于你从哪触发。
    *
-   * 改名后已打开的标签要跟着改，否则它指向一个不存在的路径。
+   * 落盘交给 provider（Tauri 下是 `fs::rename`）：原子改名、不丢 mtime。
    */
-  async function renameEntry(path: string, newName: string): Promise<void> {
-    const workspace = state.workspace;
-    if (!workspace) return;
-
+  async function renameWorkspaceEntry(
+    workspace: Workspace,
+    path: string,
+    newName: string,
+  ): Promise<void> {
     const trimmed = newName.trim();
-    const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
-    const next = parent ? `${parent}/${trimmed}` : trimmed;
+    if (!trimmed) throw new Error('新名字不能为空');
+    const impl = workspace.rename;
+    if (!impl) throw new Error('当前环境不支持重命名');
 
-    await invokeNative('workspace_rename', {
-      args: { rootId: workspace.id, path, newName: trimmed },
-    });
+    await impl.call(workspace, path, trimmed);
+    applyRenameToTabs(workspace.id, path, trimmed);
+  }
+
+  /**
+   * 把磁盘改名同步到标签、活动路径与恢复标记。
+   *
+   * 不做的后果：标签仍指着旧路径，显示名不变、保存往旧文件写（或报
+   * 不存在），而被改名的目录下打开的标签全部失联。
+   */
+  function applyRenameToTabs(workspaceId: string, path: string, newName: string): void {
+    const parent = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '';
+    const next = parent ? `${parent}/${newName}` : newName;
+
+    const movedPath = (candidate: string): string => {
+      if (candidate === path) return next;
+      if (candidate.startsWith(`${path}/`)) return `${next}${candidate.slice(path.length)}`;
+      return candidate;
+    };
 
     state.tabs = state.tabs.map((tab) => {
-      if (tab.workspaceId !== workspace.id) return tab;
-      if (tab.path === path) return { ...tab, path: next };
-      /* 目录改名：它下面打开着的文件也要跟着挪 */
-      if (tab.path.startsWith(`${path}/`)) {
-        return { ...tab, path: `${next}${tab.path.slice(path.length)}` };
-      }
-      return tab;
+      if (tab.workspaceId !== workspaceId) return tab;
+      const moved = movedPath(tab.path);
+      if (moved === tab.path) return tab;
+      return { ...tab, path: moved, language: guessLanguage(moved) };
     });
 
-    if (state.activePath === path) {
-      state.activePath = next;
-      editor.setActiveFile(next, guessLanguage(next));
-    } else if (state.activePath?.startsWith(`${path}/`)) {
-      const moved = `${next}${state.activePath.slice(path.length)}`;
-      state.activePath = moved;
-      editor.setActiveFile(moved, guessLanguage(moved));
+    if (state.recoveredPath && state.recoveredWorkspaceId === workspaceId) {
+      state.recoveredPath = movedPath(state.recoveredPath);
+    }
+
+    if (state.activePath) {
+      const moved = movedPath(state.activePath);
+      if (moved !== state.activePath) {
+        state.activePath = moved;
+        editor.setActiveFile(moved, guessLanguage(moved));
+      }
     }
 
     emitWorkspaceChange();
     notify();
+  }
+
+  /**
+   * 重命名文件或目录。
+   *
+   * 与文件树右键重命名共用 `renameWorkspaceEntry`（见上），行为一致。
+   */
+  async function renameEntry(path: string, newName: string): Promise<void> {
+    const workspace = state.workspace;
+    if (!workspace) return;
+    await renameWorkspaceEntry(workspace, path, newName);
   }
 
   /**
@@ -1550,6 +1625,12 @@ export function createRuntime(options: RuntimeOptions): AropytRuntime {
         );
       }
     }
+
+    /*
+     * 真实文件要打开了：先把启动时那个没动过的空白 Untitled 收掉，
+     * 否则每次启动后点开一个文件都会多出一张空标签。
+     */
+    dropPristineStartupUntitled();
 
     /*
      * 顺序很关键：**先把 activePath 指到新文件，再换文档**。
@@ -1778,6 +1859,7 @@ export function createRuntime(options: RuntimeOptions): AropytRuntime {
       (item) => !(item.path === path && item.workspaceId === workspaceId),
     );
     state.tabs = next;
+    if (path === startupUntitledPath) startupUntitledPath = null;
 
     if (!closingActive) {
       notify();
@@ -1813,45 +1895,109 @@ export function createRuntime(options: RuntimeOptions): AropytRuntime {
     activateTab(neighbour.path, neighbour.workspaceId);
   }
 
-  /**
-   * 新建空白未命名标签（Tab 栏的「+」按钮）。
-   *
-   * **每次点击都开一个新的** —— 与浏览器 / VSCode 一致：连开三个草稿
-   * 是真实诉求（"这段先放一边，开个新的记另一件事"），把第二次点击
-   *
-   * 路径用 `__untitled__-N` 递增序号（tabs 按 path 索引，重复会互相顶替）；
-   * 与草稿键 DRAFT_KEY 同前缀，未命名文档的保存/草稿机制天然兼容。
-   * 显示名在 TabBar 里特判（Untitled.md / Untitled 2.md / …）。
-   */
-  function createUntitledTab(): void {
-    timeline('new-tab', '');
-    syncActiveTabBuffer();
+  /** 下一个可用的未命名标签路径：`__untitled__-N` 递增，避免与已有标签撞键。 */
+  function nextUntitledPath(): string {
     let maxN = 0;
     for (const item of state.tabs) {
       const match = /^__untitled__-(\d+)$/.exec(item.path);
       if (match) maxN = Math.max(maxN, Number(match[1]));
     }
-    const path = `__untitled__-${maxN + 1}`;
+    return `__untitled__-${maxN + 1}`;
+  }
+
+  /**
+   * 新建未命名标签（Tab 栏的「+」按钮 / 启动默认 / 崩溃恢复）。
+   *
+   * **每次点击都开一个新的** —— 与浏览器 / VSCode 一致：连开三个草稿
+   * 是真实诉求（"这段先放一边，开个新的记另一件事"），把第二次点击
+   *
+   * 路径用 `__untitled__-N` 递增序号（tabs 按 path 索引，重复会互相顶替）；
+   * 显示名在 TabBar 里特判（Untitled.md / Untitled 2.md / …）。
+   */
+  function createUntitledTab(initialText = ''): void {
+    timeline('new-tab', '');
+    syncActiveTabBuffer();
+    /* 只要又建了新标签，启动那张"可回收的空白页"就不再特指某个路径。 */
+    startupUntitledPath = null;
+    const path = nextUntitledPath();
     const tab: EditorTab = {
       /* 未命名文档不属于任何工作区：它没有磁盘身份，也不该被算进某个项目。 */
       workspaceId: null,
       path,
       language: 'markdown',
       preview: false,
-      text: '',
-      dirty: false,
+      text: initialText,
+      dirty: initialText.length > 0,
     };
     state.tabs = [...state.tabs, tab];
     state.activePath = path;
     editor.setActiveFile(path, 'markdown');
     loadingDocument = true;
     try {
-      editor.replaceDocument('');
+      editor.replaceDocument(initialText);
     } finally {
       loadingDocument = false;
     }
-    state.dirty = false;
+    state.dirty = initialText.length > 0;
     notify();
+    editor.focus();
+  }
+
+  /**
+   * 把崩溃前未命名文档的草稿还原进标签。
+   *
+   * 启动时已经有一个空白 Untitled 标签的话直接填进去，避免多出一张
+   * 一模一样的空标签；否则新建一个带着草稿内容的未命名标签。
+   */
+  function restoreUntitledDraft(text: string): void {
+    const pristine =
+      startupUntitledPath && state.tabs.length === 1
+        ? findTab(startupUntitledPath, null)
+        : undefined;
+    if (pristine && pristine.text === '' && !pristine.dirty) {
+      syncActiveTabBuffer();
+      state.tabs = state.tabs.map((tab) =>
+        tab === pristine ? { ...tab, text, dirty: true } : tab,
+      );
+      state.activePath = pristine.path;
+      editor.setActiveFile(pristine.path, 'markdown');
+      loadingDocument = true;
+      try {
+        editor.replaceDocument(text);
+      } finally {
+        loadingDocument = false;
+      }
+      state.dirty = true;
+      notify();
+      editor.focus();
+      return;
+    }
+    createUntitledTab(text);
+  }
+
+  /**
+   * 真实文件打开时，收掉启动时自动建的那个"还没动过"的空白 Untitled 标签。
+   *
+   * 用户敲过字或切换/编辑过（`dirty` / 文本非空）就绝不能收 —— 那会丢内容。
+   */
+  function dropPristineStartupUntitled(): void {
+    if (!startupUntitledPath) return;
+    const path = startupUntitledPath;
+    const only = state.tabs.length === 1 ? state.tabs[0] : null;
+    if (
+      !only ||
+      only.path !== path ||
+      only.workspaceId !== null ||
+      only.text !== '' ||
+      only.dirty ||
+      state.dirty ||
+      editor.getText() !== ''
+    ) {
+      return;
+    }
+    state.tabs = [];
+    if (state.activePath === path) state.activePath = null;
+    startupUntitledPath = null;
   }
 
   /** 被用户手动禁用的插件 id 集合（localStorage 持久化）。 */
@@ -2434,6 +2580,7 @@ function validateContributions(manifest: PluginManifest): void {
   async function openExternalPath(path: string): Promise<void> {
     try {
       const text = await invokeNative<string>('read_external_file', { path });
+      dropPristineStartupUntitled();
       if (!state.tabs.some((tab) => tab.path === path)) {
         state.tabs.push({
           /* 文件关联打开的文件在工作区之外，不属于任何项目。 */
@@ -3104,7 +3251,7 @@ function validateContributions(manifest: PluginManifest): void {
      * 就永远留在库里，下次启动会被当成"上次未保存的内容"再恢复一遍。
      * 落盘之后它的使命就结束了，两个键都得清。
      */
-    const draftKeyBeforeSave = storageKey(state.activeWorkspaceId, path ?? DRAFT_KEY);
+    const draftKeyBeforeSave = draftStorageKey(state.activeWorkspaceId, path);
 
     /*
      * 没有关联路径 = 未命名文档（刚启动的应用就是这个状态）。
@@ -3364,6 +3511,18 @@ function validateContributions(manifest: PluginManifest): void {
     }
   }
 
+  /*
+   * 启动默认文档：打开软件就有一张 `Untitled.md`，编辑器直接可输入。
+   *
+   * 没有这张标签时，启动后焦点不在编辑器，用户敲字毫无反应 —— 看起来
+   * 就是"没打开标签时无法输入文本"。
+   *
+   * 冷启动带真实文件（文件关联 / 命令行）时，这个空白标签还一动没动，
+   * 会在文件真正打开时被收掉（`dropPristineStartupUntitled`）。
+   */
+  createUntitledTab();
+  startupUntitledPath = state.activePath;
+
   void (async () => {
     void requestPersistentStorage();
     /*
@@ -3512,6 +3671,15 @@ function validateContributions(manifest: PluginManifest): void {
               {
                 label: t('rt.openRecent'),
                 run: () => {
+                  /*
+                   * 未命名草稿（`__untitled__` 或旧版 `__untitled__-N`）没有
+                   * 磁盘路径，不能交给 `openFile` 当相对文件去读 —— 那样只会
+                   * 弹出"读取失败"。直接还原进未命名标签。
+                   */
+                  if (path.startsWith('__untitled__')) {
+                    restoreUntitledDraft(record.text);
+                    return;
+                  }
                   const owner = workspaceId
                     ? state.workspaces.find((item) => item.id === workspaceId)
                     : undefined;

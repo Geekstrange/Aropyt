@@ -10,6 +10,30 @@ release.
 
 ## [Unreleased]
 
+### Added
+
+- **A new `Untitled.md` tab opens with the app**: launching Aropyt now puts the
+  cursor in an empty untitled document instead of an unfocused blank editor, so
+  you can start typing immediately. If the launch carries a real document (a
+  file association or command-line file), the untouched blank tab steps aside
+  once that document opens.
+- **Typing with no tabs open creates an untitled tab**: closing every tab and
+  typing in the editor now keeps the text in a new `Untitled.md` tab instead of
+  silently discarding it.
+
+### Fixed
+
+- **Renaming a file from the sidebar left its open tab unchanged**: the
+  explorer's rename action wrote the new name to disk but did not update the
+  runtime's tab state, so the tab (and any tabs under a renamed folder) kept
+  the old path and label, and saving targeted the old name. Renames now go
+  through the same runtime path as the rest of the host and update open tabs,
+  their language, the active editor file and recovery markers.
+- **Unsaved edits in an untitled tab left a draft under an internal tab id**:
+  the draft key now consistently uses the untitled slot, so saving an untitled
+  document clears its draft and crash recovery restores it into an untitled tab
+  instead of trying to open `__untitled__` as a file.
+
 ### Planned
 
 - Version-to-version diff in edit history (single-version comparison shipped

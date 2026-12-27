@@ -105,6 +105,19 @@ export interface PluginHostServices {
   readonly languages: LanguagesApi;
   readonly editor: EditorAdapter;
   readonly getWorkspace: () => WorkspaceFileHandle | null;
+  /**
+   * 接管插件侧工作区改名的可选钩子。
+   *
+   * 改名的落盘由 provider 做，但改名之后还有宿主状态要同步（标签路径、
+   * 编辑器活动文件、已恢复草稿路径）。插件只拿得到 `WorkspaceApi`，
+   * 绕不过门面直接改 provider —— 没有这个钩子时它改完文件，标签还指着
+   * 旧路径，界面看起来"没变"。宿主不提供时退回直接调 provider.rename。
+   */
+  readonly renameWorkspaceFile?: (
+    workspace: WorkspaceFileHandle,
+    path: string,
+    newName: string,
+  ) => Promise<void>;
   /** 宿主提供的工作区变更事件。Web 端拿不到文件监听，所以只有工作区本身的变化。 */
   readonly onDidChangeWorkspace: Event<{ readonly rootPath: string | null }>;
   readonly mementoFor: (pluginId: string) => Memento;
@@ -413,7 +426,12 @@ export class PluginHost {
       capabilities: services.capabilities,
       commands: createCommandsFacade(services.commands, pluginId),
       editor: createEditorFacade(services.editor, pluginId),
-      workspace: createWorkspaceFacade(services.getWorkspace, services.configuration, services.onDidChangeWorkspace),
+      workspace: createWorkspaceFacade(
+        services.getWorkspace,
+        services.configuration,
+        services.onDidChangeWorkspace,
+        services.renameWorkspaceFile,
+      ),
       window: createWindowFacade(services.window, pluginId),
       languages: services.languages,
       storage: {
@@ -685,6 +703,11 @@ function createWorkspaceFacade(
   getWorkspace: () => WorkspaceFileHandle | null,
   configuration: ConfigurationApi,
   onDidChangeWorkspace: Event<{ readonly rootPath: string | null }>,
+  renameWorkspaceFile?: (
+    workspace: WorkspaceFileHandle,
+    path: string,
+    newName: string,
+  ) => Promise<void>,
 ): WorkspaceApi {
   const require = (): WorkspaceFileHandle => {
     const workspace = getWorkspace();
@@ -725,6 +748,7 @@ function createWorkspaceFacade(
       const target = require();
       const impl = target.rename;
       if (!impl) return Promise.reject(new Error('当前环境不支持重命名'));
+      if (renameWorkspaceFile) return renameWorkspaceFile(target, path, newName);
       return impl.call(target, path, newName);
     },
     resolvePath: (path, relativeTo) => {
