@@ -77,6 +77,9 @@
   --md-border-strong: rgba(255, 255, 255, 0.18);
   /* 阴影与遮罩用独立变量：浅色下同一组 rgba 会糊成一片脏灰。 */
   --md-shadow: rgba(0, 0, 0, 0.45);
+  /* 滚动条滑块：常驻半透明小圆点，悬停时加深 */
+  --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+  --scrollbar-thumb-hover: rgba(255, 255, 255, 0.3);
 
   --md-accent: #378add;
   /* 强调色上的文字色。深色主题的强调色偏亮，所以用深色字。 */
@@ -149,6 +152,8 @@
   --md-border: rgba(0, 0, 0, 0.1);
   --md-border-strong: rgba(0, 0, 0, 0.18);
   --md-shadow: rgba(0, 0, 0, 0.13);
+  --scrollbar-thumb: rgba(0, 0, 0, 0.12);
+  --scrollbar-thumb-hover: rgba(0, 0, 0, 0.22);
 
   --md-accent: #2b6fd4;
   /* 浅色的强调色够深，所以强调色上的文字要用白色。 */
@@ -507,34 +512,28 @@ button {
 /* ── 滚动条 ───────────────────────────────────────────── */
 
 /*
- * 细滚动条（overlay 风格）。
+ * 隐藏式点状滚动条。
  *
- * 为什么必须显式定义：WebView2 / WebKitGTK / Android WebView 都用
- * **原生粗滚动条**（Windows 上 17px），它在编辑区两侧各占一条，
- * 而这个产品要的是"文字铺满、界面尽量安静"。默认滚动条是**跟随系统**
- * 的，闸门不可能在所有机器上验证，只能由样式显式接管。
+ * 槽、轨道全部透明，只留一颗常驻的半透明圆角小点；悬停时略加深。
+ * 宽度 10px：滑块靠透明边框裁成 6px 宽的胶囊，同时满足 verify-visual
+ * 对滚动条占位 ≤ 10px 的断言（Windows 原生滚动条约 17px）。
  *
- * 为什么用点状（thumb 窄 + 常态半透明）：
- * 常态下几乎看不见 → 不干扰阅读；悬停/滚动时才显形 → 可发现性靠
- * hover 而不是常驻视觉噪音。定宽 8px 而非 6px：6px 在 1x 屏上
- * 拖不动，太宽又回到"占地方"的原点。
- *
- * ⚠️ 覆盖必须写全四个选择器：
- * `::-webkit-scrollbar` 只在 WebKit/Blink 生效，而 `scrollbar-width` /
- * `scrollbar-color` 是 Firefox 的标准写法。少写一个就是"换个平台
- * 滚动条又变回粗的"，而这类问题在开发机（Chromium）上永远看不到。
+ * ⚠️ 标准属性必须包在 @supports not selector(::-webkit-scrollbar) 里：
+ * Chrome 121+ 一旦看到 scrollbar-color / scrollbar-width，就会放弃整套
+ * ::-webkit-scrollbar 规则，退回原生粗滚动条 —— 圆点样式全部失效。
  */
-
-/* Firefox：直接给标准属性，够用且不画多余的槽。 */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--md-border-strong) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  /* Firefox：标准属性，够用且不画多余的槽。 */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 /* WebKit / Blink：::-webkit-scrollbar 系列。 */
 ::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
+  width: 10px;
+  height: 10px;
 }
 
 /* 槽：透明。不设的话 Windows 上会出现一条灰底竖槽，比滑块本身还显眼。 */
@@ -547,15 +546,15 @@ button {
  * 只写 `border-radius` 在旧版 WebKit 上不生效（它认 `-webkit-border-radius`）。
  */
 ::-webkit-scrollbar-thumb {
-  background: var(--md-border-strong);
-  border-radius: 4px;
+  background: var(--scrollbar-thumb);
   border: 2px solid transparent;
+  border-radius: 999px;
   /* 滑块比轨道窄，靠透明边框撑出"细"的手感，而不是靠更小的 width */
   background-clip: content-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--md-muted);
+  background: var(--scrollbar-thumb-hover);
   background-clip: content-box;
 }
 
