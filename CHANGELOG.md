@@ -19,6 +19,32 @@ release.
   things (TLS behind a corporate proxy, per-vendor PROPFIND quirks, paths with
   unusual characters)
 
+## [0.2.7] - 2026-12-29
+
+### Added
+
+- **The website introduces Antink**: the Aropyt site now has a promo card plus
+  navigation and footer links to [Antink](https://antink.net/), an online
+  real-time collaborative editor. Local writing stays in Aropyt; team
+  documents go to Antink. The card's action button shows the Antink wordmark
+  inline before its localized label, so the link stays readable in every
+  language.
+
+### Changed
+
+- **A quieter scrollbar across the app**: every scrollable area of the editor
+  now draws a single translucent rounded dot on a fully transparent track
+  instead of a visible bar. The dot stays faint at rest and darkens on hover;
+  the light and dark themes each have their own scrollbar tokens, and Chrome
+  and WebView2 no longer fall back to the thick native scrollbar.
+- **The website scrollbar starts below the header**: the Aropyt site now
+  scrolls its content in a container beneath the top bar, so the same dot
+  scrollbar runs from the header's lower edge to the bottom of the window.
+  Returning to the top via the brand logo is handled inside that container.
+- **A larger website favicon**: the favicon's artboard was trimmed from
+  500×500 to 352×352, so the Aropyt mark fills more of the browser tab while
+  keeping even margins on all sides.
+
 ## [0.2.6] - 2026-12-27
 
 ### Added
