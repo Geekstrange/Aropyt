@@ -10,6 +10,14 @@ release.
 
 ## [Unreleased]
 
+### Changed
+
+- **Website copy states what the editor does**: the homepage headline, feature
+  cards and Antink promo now name concrete behaviour — in-place rendering,
+  plain `.md` files on disk, Vim mode in source view, a version per save,
+  single-file plugins, a 300 KB gzipped core — in all nine languages. The
+  embedded demo and diff samples use the same plain wording.
+
 ### Planned
 
 - Version-to-version diff in edit history (single-version comparison shipped
