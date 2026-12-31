@@ -224,6 +224,31 @@ body {
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
 }
+/*
+ * 只有编辑区能选中文本。
+ * 全局关掉选择后，标签栏、侧栏、状态栏、编辑历史、插件、设置这些面板
+ * 拖选不会出现蓝色选区，也不会有可复制的残留选区。
+ * 输入框（设置里的地址/用户名、查找框等）和 CodeMirror 内容区显式恢复，
+ * 否则选不中输入框里已有的字，正文也拖选不了。
+ * 注意选择器特异性低于下面的 `.cm-editor.aropyt-vim .cm-content`，
+ * 所以 Vim 模式仍然禁用鼠标选择。
+ */
+html,
+body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.cm-editor .cm-content {
+  -webkit-user-select: text;
+  user-select: text;
+}
 
 button {
   font: inherit;
@@ -1425,6 +1450,7 @@ button {
  * 能从根上关掉。单击定位光标仍然可用（那不是选择）。
  */
 .cm-editor.aropyt-vim .cm-content {
+  -webkit-user-select: none;
   user-select: none;
 }
 

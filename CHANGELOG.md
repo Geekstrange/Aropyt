@@ -12,6 +12,11 @@ release.
 
 ### Changed
 
+- **Text outside the editor is no longer selectable**: dragging across the tab
+  bar, sidebar, status bar, edit history, plugin list or settings dialog no
+  longer produces a selection or copies interface text. Text fields and the
+  Markdown editing area remain selectable; Vim mode still blocks mouse
+  selection in the editor.
 - **Website copy states what the editor does**: the homepage headline, feature
   cards and Antink promo now name concrete behaviour — in-place rendering,
   plain `.md` files on disk, Vim mode in source view, a version per save,
