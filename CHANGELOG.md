@@ -10,6 +10,25 @@ release.
 
 ## [Unreleased]
 
+### Planned
+
+- Version-to-version diff in edit history (single-version comparison shipped
+  in v0.1.2)
+- Touch targets in the toolbar (about 26px today, below the 44px guideline)
+- Sync has still only met a local test server; a real provider will find
+  things (TLS behind a corporate proxy, per-vendor PROPFIND quirks, paths with
+  unusual characters)
+
+## [0.2.8] - 2026-12-30
+
+### Added
+
+- **Antink icon watermark on the promo card**: the website's Antink card now
+  shows a faint Antink icon watermark on the left, with separate opacity for
+  the light and dark themes. On narrow screens it shrinks to 112px and moves
+  to the lower-left corner so it does not cover the body text, and the
+  "Learn about Antink" wordmark uses #424242.
+
 ### Changed
 
 - **Text outside the editor is no longer selectable**: dragging across the tab
@@ -22,15 +41,6 @@ release.
   plain `.md` files on disk, Vim mode in source view, a version per save,
   single-file plugins, a 300 KB gzipped core — in all nine languages. The
   embedded demo and diff samples use the same plain wording.
-
-### Planned
-
-- Version-to-version diff in edit history (single-version comparison shipped
-  in v0.1.2)
-- Touch targets in the toolbar (about 26px today, below the 44px guideline)
-- Sync has still only met a local test server; a real provider will find
-  things (TLS behind a corporate proxy, per-vendor PROPFIND quirks, paths with
-  unusual characters)
 
 ## [0.2.7] - 2026-12-29
 
